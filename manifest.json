@@ -1,6 +1,6 @@
 {
-  "name": "NSFW Gate Bypass",
-  "description": "NSFW Gate Bypass 2.0.0 by sy \u2014 Apex-improved: ageVerificationStatus=3, nsfwAllowed, gate/invite patches, optional channel SFW force.",
+  "name": "NSFWGateBypass",
+  "description": "NSFWGateBypass 2.0.0 by sy \u2014 Age group + NSFW + invite join client gates. Force adult/nsfwAllowed.",
   "authors": [
     {
       "name": "sy",
@@ -12,5 +12,5 @@
     "icon": "ic_warning_24px"
   },
   "version": "2.0.0",
-  "hash": "1928dd6caa0618af314fc22cb019af6bf83a885e3fb3074db948fc897ff38b67"
+  "hash": "83837508b509aea6b412ad6dc26efeda6b8cc15acddb3e816331fdfddab78552"
 }
