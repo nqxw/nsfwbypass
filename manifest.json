@@ -1,0 +1,16 @@
+{
+  "name": "NSFW Gate Bypass",
+  "description": "NSFW Gate Bypass 2.0.0 by sy \u2014 Apex-improved: ageVerificationStatus=3, nsfwAllowed, gate/invite patches, optional channel SFW force.",
+  "authors": [
+    {
+      "name": "sy",
+      "id": "0"
+    }
+  ],
+  "main": "index.js",
+  "vendetta": {
+    "icon": "ic_warning_24px"
+  },
+  "version": "2.0.0",
+  "hash": "1928dd6caa0618af314fc22cb019af6bf83a885e3fb3074db948fc897ff38b67"
+}
