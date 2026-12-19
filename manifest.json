@@ -1,6 +1,6 @@
 {
   "name": "NSFWGateBypass",
-  "description": "NSFWGateBypass 2.1.0 by sy \u2014 stack-safe age/NSFW client gates (no USER_UPDATE loop).",
+  "description": "NSFWGateBypass 2.2.0 by sy \u2014 Stack-safe client age/NSFW gates. Server age-group still authoritative.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_warning_24px"
   },
-  "version": "2.1.0",
-  "hash": "47b22a937875ff6f9c787c31d2b47a5f1de180cdbb7b1e17aead67a70eca2d35"
+  "version": "2.2.0",
+  "hash": "dc6482d14eb5e4124c646bca71893c83a7e9edfea68106c9dd576d6e12cd9fad"
 }
