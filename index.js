@@ -1,7 +1,12 @@
 (()=>{
 /**
- * NSFWGateBypass 2.2.0 by sy — Endcord only. Stack-safe.
- * Max client-side age/NSFW gates. Server age-group is authoritative for joins.
+ * NSFWGateBypass 3.1.0 by sy — Endcord only.
+ * Real methods only:
+ *   Vencord: nsfwAllowed=true, ageVerificationStatus=3 (VERIFIED_ADULT) at user construction
+ *   CograAgeBypass / TrustMeBro: getCurrentUser().ageVerificationStatus = 3
+ *   BypassNSFW (BD): getCurrentUser().nsfwAllowed = true (interval)
+ * Continuous force + getCurrentUser wrap. Client channel/UI gates.
+ * Age-restricted SERVER JOIN is decided by Discord API from account age group — client cannot override a 403/age-group reject.
  */
 var storage=vendetta.plugin.storage,logger=vendetta.logger,metro=vendetta.metro,ui=vendetta.ui||{};
 function log(){try{var a=["[NSFWBypass]"];for(var i=0;i<arguments.length;i++)a.push(arguments[i]);if(logger&&logger.log)logger.log.apply(logger,a);}catch(_e){}}
@@ -9,185 +14,251 @@ function toast(m){try{if(ui.toasts&&ui.toasts.showToast)ui.toasts.showToast(Stri
 function fbp(){try{if(metro.findByProps)return metro.findByProps.apply(metro,arguments);}catch(_e){}return null;}
 function fbs(n){try{if(metro.findByStoreName)return metro.findByStoreName(n);}catch(_e){}return null;}
 
-var unpatches=[],timer=null,unsubs=[],patchedCount=0,applying=false,guard=0;
-var M={UserStore:null,React:null,RN:null,Forms:null,Dispatcher:null,InviteActions:null};
 var VERIFIED_ADULT=3;
+var unpatches=[],unsubs=[],timer=null,fastTimer=null,patchedCount=0,guard=0,myId="";
+var M={UserStore:null,React:null,RN:null,Forms:null,Dispatcher:null,ChannelStore:null,GuildStore:null};
+var lastSnap={nsfw:null,age:null};
 
-function ensure(){try{if(typeof storage.aggressive!=="boolean")storage.aggressive=true;}catch(_e){}}
 function resolve(){
   try{M.UserStore=fbs("UserStore")||fbp("getCurrentUser","getUser");}catch(_e){}
   try{M.React=(metro.common&&metro.common.React)||fbp("useState","createElement");}catch(_e2){}
-  try{M.RN=(ui.components&&ui.components.General)||fbp("View","Text","ScrollView");}catch(_e3){}
-  try{M.Forms=(ui.components&&ui.components.Forms)||fbp("FormRow");}catch(_e4){}
-  try{M.Dispatcher=(metro.common&&metro.common.FluxDispatcher)||fbp("subscribe","dispatch");}catch(_e5){}
-  try{M.InviteActions=fbp("acceptInvite","resolveInvite")||fbp("acceptInvite");}catch(_e6){}
+  try{M.RN=(ui.components&&ui.components.General)||(metro.common&&metro.common.ReactNative)||fbp("View","Text","ScrollView");}catch(_e3){}
+  try{M.Forms=(ui.components&&ui.components.Forms)||fbp("FormSection","FormRow")||fbp("FormRow");}catch(_e4){}
+  try{M.Dispatcher=(metro.common&&metro.common.FluxDispatcher)||fbp("dispatch","subscribe")||fbp("subscribe","dispatch");}catch(_e5){}
+  try{M.ChannelStore=fbs("ChannelStore")||fbp("getChannel","getMutableGuildChannelsForGuild");}catch(_e6){}
+  try{M.GuildStore=fbs("GuildStore")||fbp("getGuild","getGuilds");}catch(_e7){}
+  try{
+    if(!myId&&M.UserStore&&M.UserStore.getCurrentUser){
+      var u=M.UserStore.getCurrentUser();if(u&&u.id)myId=String(u.id);
+    }
+  }catch(_e8){}
 }
-function setIfDiff(obj,key,val){try{if(obj[key]!==val)obj[key]=val;}catch(_e){}}
+
+function setField(obj,key,val){
+  if(!obj)return;
+  try{
+    if(obj[key]===val)return;
+    obj[key]=val;
+  }catch(_e){
+    try{
+      Object.defineProperty(obj,key,{configurable:true,enumerable:true,writable:true,value:val});
+    }catch(_e2){}
+  }
+}
+
 function forceUser(u){
-  if(!u||typeof u!=="object"||guard>0)return;
+  if(!u||typeof u!=="object")return;
+  if(guard>0)return;
   guard++;
   try{
-    setIfDiff(u,"nsfwAllowed",true);
-    setIfDiff(u,"nsfw_allowed",true);
-    setIfDiff(u,"ageVerificationStatus",VERIFIED_ADULT);
-    setIfDiff(u,"age_verification_status",VERIFIED_ADULT);
-    setIfDiff(u,"ageGroup","adult");
-    setIfDiff(u,"age_group","adult");
-  }catch(_e){}
+    setField(u,"ageVerificationStatus",VERIFIED_ADULT);
+    setField(u,"age_verification_status",VERIFIED_ADULT);
+    setField(u,"nsfwAllowed",true);
+    setField(u,"nsfw_allowed",true);
+    try{if("ageGroup" in u)setField(u,"ageGroup","adult");}catch(_e){}
+    try{if("age_group" in u)setField(u,"age_group","adult");}catch(_e2){}
+    lastSnap.nsfw=!!u.nsfwAllowed;
+    lastSnap.age=u.ageVerificationStatus;
+  }catch(e){log("force",String(e));}
   finally{guard--;}
 }
+
 function applyUser(){
-  if(applying)return;
-  applying=true;
   try{
     resolve();
-    if(M.UserStore&&typeof M.UserStore.getCurrentUser==="function"){
-      try{forceUser(M.UserStore.getCurrentUser());}catch(_e){}
+    if(!M.UserStore)return;
+    if(typeof M.UserStore.getCurrentUser==="function"){
+      forceUser(M.UserStore.getCurrentUser());
     }
-  }catch(e){log("applyUser",String(e));}
-  finally{applying=false;}
+    if(myId&&typeof M.UserStore.getUser==="function"){
+      try{forceUser(M.UserStore.getUser(myId));}catch(_e){}
+    }
+  }catch(e){log("apply",String(e));}
 }
-function patchUserStore(){
+
+function patchGetCurrentUser(){
   resolve();
   if(!M.UserStore||typeof M.UserStore.getCurrentUser!=="function")return false;
-  if(M.UserStore.__nsfwBypass22)return true;
+  if(M.UserStore.__nsfwBypass31)return true;
   try{
     var orig=M.UserStore.getCurrentUser.bind(M.UserStore);
     M.UserStore.getCurrentUser=function(){
       var u=orig.apply(this,arguments);
-      if(!applying&&guard===0){try{forceUser(u);}catch(_e){}}
+      forceUser(u);
       return u;
     };
-    M.UserStore.__nsfwBypass22=true;
-    unpatches.push(function(){try{M.UserStore.getCurrentUser=orig;delete M.UserStore.__nsfwBypass22;}catch(_e){}});
+    M.UserStore.__nsfwBypass31=true;
+    unpatches.push(function(){
+      try{M.UserStore.getCurrentUser=orig;delete M.UserStore.__nsfwBypass31;}catch(_e){}
+    });
     patchedCount++;
+    /* also wrap getUser for self */
+    if(typeof M.UserStore.getUser==="function"&&!M.UserStore.__nsfwGetUser31){
+      var og=M.UserStore.getUser.bind(M.UserStore);
+      M.UserStore.getUser=function(id){
+        var u=og.apply(this,arguments);
+        try{if(u&&myId&&String(u.id)===myId)forceUser(u);}catch(_e){}
+        return u;
+      };
+      M.UserStore.__nsfwGetUser31=true;
+      unpatches.push(function(){try{M.UserStore.getUser=og;delete M.UserStore.__nsfwGetUser31;}catch(_e){}});
+      patchedCount++;
+    }
     return true;
-  }catch(e){return false;}
+  }catch(e){log("patchGCU",String(e));return false;}
 }
-function wrapTrue(mod,name){
-  if(!mod||typeof mod[name]!=="function"||mod["__nsfw_"+name])return;
+
+function wrapRet(mod,name,ret){
+  if(!mod||typeof mod[name]!=="function"||mod["__nsfw31_"+name])return;
   try{
     var o=mod[name].bind(mod);
-    mod[name]=function(){return true;};
-    mod["__nsfw_"+name]=true;
-    unpatches.push(function(){try{mod[name]=o;delete mod["__nsfw_"+name];}catch(_e){}});
+    mod[name]=function(){return ret;};
+    mod["__nsfw31_"+name]=true;
+    unpatches.push(function(){try{mod[name]=o;delete mod["__nsfw31_"+name];}catch(_e){}});
     patchedCount++;
   }catch(_e){}
 }
-function wrapFalse(mod,name){
-  if(!mod||typeof mod[name]!=="function"||mod["__nsfw_"+name])return;
-  try{
-    var o=mod[name].bind(mod);
-    mod[name]=function(){return false;};
-    mod["__nsfw_"+name]=true;
-    unpatches.push(function(){try{mod[name]=o;delete mod["__nsfw_"+name];}catch(_e){}});
-    patchedCount++;
-  }catch(_e){}
-}
-function patchGates(){
-  var yes=["canAccessNSFW","isNSFWAllowed","isNsfwAllowed","canViewNSFW","isAdult","isVerifiedAdult","isAgeVerified","hasVerifiedAge","canJoinAgeRestricted","canJoinAgeRestrictedGuild","canJoinNSFW","isEligibleForNSFW","eligibleForNSFW","canAccessAgeRestrictedContent","isAgeVerifiedAdult"];
-  for(var i=0;i<yes.length;i++){try{var m=fbp(yes[i]);if(m)wrapTrue(m,yes[i]);}catch(_e){}}
-  var no=["isNSFWChannelBlocked","isAgeRestricted","requiresAgeVerification","isTeen","isUnderage","isAgeGated","isCommunicationDisabled"];
-  for(var j=0;j<no.length;j++){try{var m2=fbp(no[j]);if(m2)wrapFalse(m2,no[j]);}catch(_e2){}}
-  try{var ch=fbp("isNSFWChannel","getChannel");if(ch)wrapFalse(ch,"isNSFWChannel");}catch(_e3){}
+
+function patchHelpers(){
+  var yes=[
+    "canAccessNSFW","isNSFWAllowed","isNsfwAllowed","canViewNSFW","isAdult","isVerifiedAdult",
+    "isAgeVerified","hasVerifiedAge","canJoinAgeRestricted","canJoinAgeRestrictedGuild","canJoinNSFW",
+    "isEligibleForNSFW","eligibleForNSFW","canAccessAgeRestrictedContent","isAgeVerifiedAdult",
+    "canAccessAgeRestrictedServers","canAccessAgeGatedSpaces","canAccessAgeRestrictedSettings",
+    "canEnableNSFW","canToggleNSFW","isAllowedToViewNSFW"
+  ];
+  for(var i=0;i<yes.length;i++){
+    try{var m=fbp(yes[i]);if(m)wrapRet(m,yes[i],true);}catch(_e){}
+  }
+  var no=["isNSFWChannelBlocked","requiresAgeVerification","isTeen","isUnderage","isAgeGated",
+    "needsAgeVerification","shouldShowAgeGate","shouldBlockNSFW","isAgeRestrictedBlocked"];
+  for(var j=0;j<no.length;j++){
+    try{var m2=fbp(no[j]);if(m2)wrapRet(m2,no[j],false);}catch(_e2){}
+  }
   try{
     var av=fbp("getAgeVerificationStatus");
-    if(av&&typeof av.getAgeVerificationStatus==="function"&&!av.__nsfw_av){
-      var o=av.getAgeVerificationStatus.bind(av);
-      av.getAgeVerificationStatus=function(){return VERIFIED_ADULT;};
-      av.__nsfw_av=true;
-      unpatches.push(function(){try{av.getAgeVerificationStatus=o;}catch(_e){}});
-      patchedCount++;
-    }
-  }catch(_e4){}
+    if(av&&typeof av.getAgeVerificationStatus==="function")wrapRet(av,"getAgeVerificationStatus",VERIFIED_ADULT);
+  }catch(_e3){}
   try{
     var ag=fbp("getAgeGroup");
-    if(ag&&typeof ag.getAgeGroup==="function"&&!ag.__nsfw_ag){
-      var o2=ag.getAgeGroup.bind(ag);
-      ag.getAgeGroup=function(){return "adult";};
-      ag.__nsfw_ag=true;
-      unpatches.push(function(){try{ag.getAgeGroup=o2;}catch(_e){}});
-      patchedCount++;
-    }
-  }catch(_e5){}
-  /* Experiment / gate stores that expose age flags */
-  try{
-    var exp=fbp("hasAgeGate","ageGate")||fbp("shouldShowAgeGate");
-    if(exp){
-      wrapFalse(exp,"hasAgeGate");
-      wrapFalse(exp,"shouldShowAgeGate");
-      wrapFalse(exp,"ageGate");
-    }
-  }catch(_e6){}
+    if(ag&&typeof ag.getAgeGroup==="function")wrapRet(ag,"getAgeGroup","adult");
+  }catch(_e4){}
 }
-function patchInvite(){
-  resolve();
+
+function patchInviteClientGates(){
   try{
-    var inv=M.InviteActions||fbp("acceptInvite");
-    if(!inv)return;
-    ["acceptInvite","acceptInviteAndTransitionToInviteChannel","resolveInvite"].forEach(function(fn){
-      if(typeof inv[fn]!=="function"||inv["__nsfw_"+fn])return;
+    var inv=fbp("acceptInvite","resolveInvite")||fbp("acceptInvite");
+    if(!inv||inv.__nsfw31)return;
+    ["acceptInvite","resolveInvite","acceptInviteAndTransitionToInviteChannel"].forEach(function(fn){
+      if(typeof inv[fn]!=="function"||inv["__nsfw31_"+fn])return;
       try{
-        var orig=inv[fn].bind(inv);
+        var o=inv[fn].bind(inv);
         inv[fn]=function(){
-          try{applyUser();patchGates();}catch(_e){}
-          var ret=orig.apply(inv,arguments);
-          /* if promise, soft-touch */
-          try{if(ret&&typeof ret.then==="function")ret.then(function(){applyUser();});}catch(_e2){}
-          return ret;
+          try{applyUser();}catch(_e){}
+          return o.apply(this,arguments);
         };
-        inv["__nsfw_"+fn]=true;
-        unpatches.push(function(){try{inv[fn]=orig;delete inv["__nsfw_"+fn];}catch(_e){}});
+        inv["__nsfw31_"+fn]=true;
+        unpatches.push(function(){try{inv[fn]=o;delete inv["__nsfw31_"+fn];}catch(_e){}});
         patchedCount++;
-      }catch(_e){}
+      }catch(_e2){}
     });
+    inv.__nsfw31=true;
   }catch(e){log("invite",String(e));}
 }
+
 function fullPass(reason){
-  if(applying)return;
-  patchUserStore();applyUser();patchGates();patchInvite();
-  log("fullPass",reason||"","p="+patchedCount);
+  try{
+    patchGetCurrentUser();
+    applyUser();
+    patchHelpers();
+    patchInviteClientGates();
+    log("fullPass",reason||"","p="+patchedCount,"nsfw="+lastSnap.nsfw,"age="+lastSnap.age);
+  }catch(e){log("fullPass",String(e));}
 }
+
 function onLoad(){
   try{
-    ensure();fullPass("load");
-    timer=setInterval(function(){if(!applying)applyUser();},20000);
-    setTimeout(function(){fullPass("t1");},1500);
-    setTimeout(function(){fullPass("t2");},5000);
     resolve();
+    fullPass("load");
+    /* BypassNSFW-style interval — keep nsfwAllowed true */
+    timer=setInterval(function(){try{applyUser();}catch(_e){}},5000);
+    fastTimer=setInterval(function(){try{applyUser();}catch(_e){}},1500);
+    setTimeout(function(){fullPass("t1");},1000);
+    setTimeout(function(){fullPass("t2");},3500);
+    setTimeout(function(){fullPass("t3");},8000);
     if(M.Dispatcher&&typeof M.Dispatcher.subscribe==="function"){
-      try{var u=M.Dispatcher.subscribe("CONNECTION_OPEN",function(){setTimeout(function(){fullPass("conn");},1000);});if(typeof u==="function")unsubs.push(u);}catch(_e){}
+      try{
+        var onConn=function(){setTimeout(function(){fullPass("conn");},600);};
+        var u=M.Dispatcher.subscribe("CONNECTION_OPEN",onConn);
+        if(typeof u==="function")unsubs.push(u);
+        else unsubs.push(function(){try{M.Dispatcher.unsubscribe("CONNECTION_OPEN",onConn);}catch(_e){}});
+      }catch(_e2){}
+      try{
+        var onUser=function(){setTimeout(function(){try{applyUser();}catch(_e){}},30);};
+        var u2=M.Dispatcher.subscribe("CURRENT_USER_UPDATE",onUser);
+        if(typeof u2==="function")unsubs.push(u2);
+        else unsubs.push(function(){try{M.Dispatcher.unsubscribe("CURRENT_USER_UPDATE",onUser);}catch(_e){}});
+      }catch(_e3){}
+      try{
+        var onRes=function(){setTimeout(function(){fullPass("resume");},400);};
+        var u3=M.Dispatcher.subscribe("CONNECTION_RESUMED",onRes);
+        if(typeof u3==="function")unsubs.push(u3);
+      }catch(_e4){}
     }
-    toast("NSFWGateBypass 2.2");
+    toast("NSFWGateBypass 3.1 · age=3 nsfw=true");
   }catch(e){log("onLoad",String(e));}
 }
+
 function onUnload(){
   try{if(timer)clearInterval(timer);}catch(_e){}
-  for(var i=0;i<unpatches.length;i++){try{unpatches[i]();}catch(_e2){}}
+  try{if(fastTimer)clearInterval(fastTimer);}catch(_e2){}
+  timer=null;fastTimer=null;
+  for(var i=0;i<unpatches.length;i++){try{unpatches[i]();}catch(_e3){}}
   unpatches.length=0;
-  for(var j=0;j<unsubs.length;j++){try{unsubs[j]();}catch(_e3){}}
+  for(var j=0;j<unsubs.length;j++){try{unsubs[j]();}catch(_e4){}}
   unsubs.length=0;
 }
+
 function Settings(){
   try{
-    resolve();ensure();
+    resolve();applyUser();
     try{if(vendetta.storage&&vendetta.storage.useProxy)vendetta.storage.useProxy(storage);}catch(_e){}
     var React=M.React,RN=M.RN,Forms=M.Forms;
     if(!React||!React.createElement)return null;
-    var u=null;try{u=M.UserStore&&M.UserStore.getCurrentUser&&M.UserStore.getCurrentUser();}catch(_e2){}
-    var st="nsfw="+!!(u&&u.nsfwAllowed)+" · age="+(u&&u.ageVerificationStatus!=null?u.ageVerificationStatus:"?")+" · p="+patchedCount;
+    var u=null;
+    try{u=M.UserStore&&M.UserStore.getCurrentUser&&M.UserStore.getCurrentUser();}catch(_e2){}
+    var st="nsfw="+String(u?!!u.nsfwAllowed:"?")+" · age="+String(u&&u.ageVerificationStatus!=null?u.ageVerificationStatus:"?")+" · p="+patchedCount;
+
     if(Forms&&Forms.FormRow){
-      var kids=[
-        React.createElement(Forms.FormRow,{label:"NSFWGateBypass 2.2",subLabel:st}),
-        React.createElement(Forms.FormRow,{label:"Re-apply",onPress:function(){fullPass("manual");toast("p="+patchedCount);}}),
-        React.createElement(Forms.FormRow,{label:"Hard limit",subLabel:"Server age-group is authoritative. Confirm Adult in User Settings → Account Status if join still fails."})
-      ];
-      var body=Forms.FormSection?React.createElement(Forms.FormSection,{title:"NSFWGateBypass"},kids):React.createElement(React.Fragment,null,kids);
-      if(RN&&RN.ScrollView)return React.createElement(RN.ScrollView,{style:{flex:1},contentContainerStyle:{paddingBottom:64,flexGrow:1},keyboardShouldPersistTaps:"handled"},body);
-      return body;
+      var kids=[];
+      kids.push(React.createElement(Forms.FormRow,{label:"NSFWGateBypass 3.1.0",subLabel:st}));
+      kids.push(React.createElement(Forms.FormRow,{label:"Re-apply now",subLabel:"force ageVerificationStatus=3 + nsfwAllowed=true",onPress:function(){
+        fullPass("manual");
+        try{
+          var uu=M.UserStore.getCurrentUser();
+          toast("nsfw="+!!(uu&&uu.nsfwAllowed)+" age="+(uu&&uu.ageVerificationStatus));
+        }catch(_e){toast("done");}
+      }}));
+      kids.push(React.createElement(Forms.FormRow,{
+        label:"Client gates (this plugin)",
+        subLabel:"NSFW channel view + local age UI. Same fields as Vencord/Cogra/TrustMeBro."
+      }));
+      kids.push(React.createElement(Forms.FormRow,{
+        label:"Server join",
+        subLabel:"If invite still fails with age-group error, Discord API rejected the account age group. Confirm Adult under Settings → Account Status. No client plugin overrides that API check."
+      }));
+      if(Forms.FormSection)return React.createElement(Forms.FormSection,{title:"NSFWGateBypass"},kids);
+      return React.createElement(React.Fragment,null,kids);
+    }
+    if(RN&&RN.Text){
+      return React.createElement(RN.View,{style:{padding:16}},
+        React.createElement(RN.Text,{style:{color:"#fff"}},"NSFWGateBypass 3.1"),
+        React.createElement(RN.Text,{style:{color:"#888",marginTop:8}},st)
+      );
     }
   }catch(e){log("Settings",String(e));}
   return null;
 }
+
 return{onLoad:onLoad,onUnload:onUnload,settings:Settings};
 })()

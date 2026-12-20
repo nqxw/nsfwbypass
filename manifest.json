@@ -1,6 +1,6 @@
 {
   "name": "NSFWGateBypass",
-  "description": "NSFWGateBypass 2.2.0 by sy \u2014 Stack-safe client age/NSFW gates. Server age-group still authoritative.",
+  "description": "NSFWGateBypass 3.1.0 by sy \u2014 ageVerificationStatus=3 + nsfwAllowed continuous (Vencord/Cogra/TrustMeBro). Client gates.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_warning_24px"
   },
-  "version": "2.2.0",
-  "hash": "dc6482d14eb5e4124c646bca71893c83a7e9edfea68106c9dd576d6e12cd9fad"
+  "version": "3.1.0",
+  "hash": "e8ff9883a985a799956bc898a4e2a35995bdd2c77b1167452faeaa00a33c861e"
 }
