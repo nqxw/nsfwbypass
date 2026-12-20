@@ -1,6 +1,6 @@
 {
   "name": "NSFWGateBypass",
-  "description": "NSFWGateBypass 3.1.0 by sy \u2014 ageVerificationStatus=3 + nsfwAllowed continuous (Vencord/Cogra/TrustMeBro). Client gates.",
+  "description": "NSFWGateBypass 3.2.0 by sy \u2014 user flags + Force channel NSFW REST. Mobile toggle often does not persist.",
   "authors": [
     {
       "name": "sy",
@@ -11,6 +11,6 @@
   "vendetta": {
     "icon": "ic_warning_24px"
   },
-  "version": "3.1.0",
-  "hash": "e8ff9883a985a799956bc898a4e2a35995bdd2c77b1167452faeaa00a33c861e"
+  "version": "3.2.0",
+  "hash": "e8b29c974ddf3cd21d9821a2a5ee0e72bc2162f4d1f73f87439ae3834d994d53"
 }
